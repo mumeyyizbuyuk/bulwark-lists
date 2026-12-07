@@ -17,7 +17,7 @@ Güncel durum: [STATUS.md](STATUS.md). Dosyalar `lists` sürümündedir.
 | Kaynak | Liste | Lisans |
 |---|---|---|
 | [HaGeZi Threat Intelligence Feeds (medium)](https://github.com/hagezi/dns-blocklists) | threat | GPL-3.0 |
-| [USOM zararlı bağlantılar](https://www.usom.gov.tr/adres) | threat | Kamuya açık liste |
+| [USOM zararlı bağlantılar](https://www.usom.gov.tr/adres) (erişilemezse [açık ayna](https://github.com/elliotwutingfeng/USOM-Blocklists), BSD-3) | threat | Kamuya açık liste |
 | [AssoEchap stalkerware-indicators](https://github.com/AssoEchap/stalkerware-indicators) | threat | CC-BY 4.0 |
 | [HaGeZi Light](https://github.com/hagezi/dns-blocklists) | trackers | GPL-3.0 |
 

@@ -31,7 +31,11 @@ HAGEZI = "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/
 SOURCES = {
     "threat": [
         ("hagezi-tif-medium", HAGEZI + "tif.medium-onlydomains.txt", "domains"),
-        ("usom", "https://www.usom.gov.tr/url-list.txt", "urls"),
+        # USOM kendi sunucusunda yurt dışı adreslere çoğu zaman yanıt vermiyor; o durumda
+        # listeyi her gün kopyalayan açık aynadan alınır.
+        ("usom", ["https://www.usom.gov.tr/url-list.txt",
+                  "https://raw.githubusercontent.com/elliotwutingfeng/USOM-Blocklists/main/urls.txt"],
+         "urls"),
         ("assoechap-stalkerware",
          "https://raw.githubusercontent.com/AssoEchap/stalkerware-indicators/master/generated/hosts",
          "domains"),
@@ -116,27 +120,36 @@ def safe_parents():
     return out
 
 
-def fetch(name, url, cache_dir):
-    """(metin, durum) döndürür; durum: ok | cached | failed."""
+def download(url):
+    req = urllib.request.Request(url, headers={"User-Agent": "bulwark-lists/1 (+github.com)"})
+    with urllib.request.urlopen(req, timeout=90) as r:
+        data = r.read(MAX_BYTES + 1)
+    if len(data) > MAX_BYTES:
+        raise ValueError("kaynak çok büyük")
+    if len(data) < 1000:
+        raise ValueError("kaynak şüpheli derecede küçük (%d bayt)" % len(data))
+    return data
+
+
+def fetch(name, urls, cache_dir):
+    """Adresleri sırayla dener. (metin, durum) döndürür; durum: ok | cached | failed."""
+    if isinstance(urls, str):
+        urls = [urls]
     cache = os.path.join(cache_dir, "cache-%s.txt.gz" % name)
-    try:
-        req = urllib.request.Request(url, headers={"User-Agent": "bulwark-lists/1 (+github.com)"})
-        with urllib.request.urlopen(req, timeout=90) as r:
-            data = r.read(MAX_BYTES + 1)
-        if len(data) > MAX_BYTES:
-            raise ValueError("kaynak çok büyük")
-        if len(data) < 1000:
-            raise ValueError("kaynak şüpheli derecede küçük (%d bayt)" % len(data))
+    for url in urls:
+        try:
+            data = download(url)
+        except Exception as e:  # ağ hatası, zaman aşımı, bozuk yanıt
+            print("UYARI %s indirilemedi (%s): %s" % (name, url, e), file=sys.stderr)
+            continue
         os.makedirs(cache_dir, exist_ok=True)
         with gzip.open(cache, "wb") as f:
             f.write(data)
         return data.decode("utf-8", "replace"), "ok"
-    except Exception as e:  # ağ hatası, zaman aşımı, bozuk yanıt
-        print("UYARI %s indirilemedi: %s" % (name, e), file=sys.stderr)
-        if os.path.exists(cache):
-            with gzip.open(cache, "rb") as f:
-                return f.read().decode("utf-8", "replace"), "cached"
-        return "", "failed"
+    if os.path.exists(cache):
+        with gzip.open(cache, "rb") as f:
+            return f.read().decode("utf-8", "replace"), "cached"
+    return "", "failed"
 
 
 def domain_hash(domain):
