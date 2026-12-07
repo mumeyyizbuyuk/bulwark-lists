@@ -1,0 +1,116 @@
+name: Listeleri derle
+
+# Her gün kaynak listeleri indirir, derler, imzalar ve "lists" sürümüne yükler.
+on:
+  schedule:
+    - cron: '17 3 * * *'
+  push:
+    branches: [main]
+    paths:
+      - 'build.py'
+      - 'safe-*.txt'
+      - '.github/workflows/lists.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: lists
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Testler
+        run: python3 tests/test_build.py
+
+      - name: Önceki kaynak kopyalarını al (bir kaynak indirilemezse kullanılır)
+        run: |
+          mkdir -p cache
+          gh release download lists --pattern 'cache-*' --dir cache || true
+
+      - name: Listeleri derle
+        run: python3 build.py
+
+      # İmza anahtarı yalnızca ilk çalıştırmada burada üretilir. Özel anahtar,
+      # parolası LISTS_KEY_PASS secret'ı olacak şekilde AES-256 ile şifrelenip
+      # depoya kaydedilir; parola GitHub dışında hiçbir yere yazılmaz.
+      - name: İmza anahtarı yoksa oluştur (yalnızca ilk sefer)
+        env:
+          LISTS_KEY_PASS: ${{ secrets.LISTS_KEY_PASS }}
+        run: |
+          if [ -z "$LISTS_KEY_PASS" ] || [ -f signing-key.enc.pem ]; then
+            exit 0
+          fi
+          if [ ${#LISTS_KEY_PASS} -lt 20 ]; then
+            echo "::error::LISTS_KEY_PASS en az 20 karakter olmalı."
+            exit 1
+          fi
+          openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 \
+            | openssl pkcs8 -topk8 -v2 aes-256-cbc -iter 1000000 \
+                -passout env:LISTS_KEY_PASS -out signing-key.enc.pem
+          openssl pkey -in signing-key.enc.pem -passin env:LISTS_KEY_PASS \
+            -pubout -out signing-pub.pem
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add signing-key.enc.pem signing-pub.pem
+          git commit -m "Liste imza anahtarı oluşturuldu (parola LISTS_KEY_PASS secret'ında)"
+          git push origin HEAD:main
+
+      - name: Manifesti imzala
+        id: sign
+        env:
+          LISTS_KEY_PASS: ${{ secrets.LISTS_KEY_PASS }}
+        run: |
+          if [ -n "$LISTS_KEY_PASS" ] && [ -f signing-key.enc.pem ]; then
+            openssl dgst -sha256 -sign signing-key.enc.pem -passin env:LISTS_KEY_PASS \
+              -out out/manifest.sig out/manifest.json
+            openssl dgst -sha256 -verify signing-pub.pem \
+              -signature out/manifest.sig out/manifest.json
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::LISTS_KEY_PASS secret'ı tanımlı değil; listeler imzasız yayınlanıyor."
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Sürüme yükle
+        run: |
+          if ! gh release view lists >/dev/null 2>&1; then
+            gh release create lists --title "Güncel listeler" \
+              --notes "Bu sürümdeki dosyalar her gün yenilenir. Bulwark uygulaması buradan indirir."
+          fi
+          gh release upload lists out/* cache/* --clobber
+
+      - name: Durum dosyasını güncelle
+        run: |
+          python3 - <<'PY'
+          import json
+          m = json.load(open("out/manifest.json", encoding="utf-8"))
+          lines = ["# Durum", "", "Son derleme: %s" % m["built"], ""]
+          lines += ["| Liste | Alan adı |", "|---|---|"]
+          for name, info in sorted(m["lists"].items()):
+              lines.append("| %s | %d |" % (name, info["count"]))
+          lines += ["", "| Kaynak | Durum | Kayıt |", "|---|---|---|"]
+          for s in m["sources"]:
+              lines.append("| %s | %s | %d |" % (s["name"], s["status"], s["entries"]))
+          open("STATUS.md", "w", encoding="utf-8").write("\n".join(lines) + "\n")
+          PY
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add STATUS.md
+          git diff --cached --quiet || git commit -m "Durum: $(date -u +%Y-%m-%d)"
+          git pull --rebase origin main
+          git push origin HEAD:main
+
+      # GitHub, 60 gün hareketsiz kalan depolarda zamanlanmış işleri kapatır.
+      - name: Zamanlanmış işi açık tut
+        continue-on-error: true
+        run: gh workflow enable lists.yml
