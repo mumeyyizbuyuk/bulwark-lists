@@ -1,15 +1,15 @@
 # Durum
 
-Son derleme: 2027-01-01T10:59:52Z
+Son derleme: 2027-01-02T10:18:44Z
 
 | Liste | Alan adı |
 |---|---|
-| threat | 745331 |
-| trackers | 101887 |
+| threat | 741122 |
+| trackers | 102071 |
 
 | Kaynak | Durum | Kayıt |
 |---|---|---|
-| hagezi-tif-medium | ok | 259592 |
-| usom | ok | 488983 |
-| assoechap-stalkerware | ok | 928 |
-| hagezi-light | ok | 101887 |
+| hagezi-tif-medium | ok | 255068 |
+| usom | ok | 489233 |
+| assoechap-stalkerware | ok | 933 |
+| hagezi-light | ok | 102071 |
